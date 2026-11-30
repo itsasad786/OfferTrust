@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id                  String   @id @default(cuid())
+  name                String
+  domain              String   @unique
+  industry            String   @default("Technology")
+  hqLocation          String   @default("San Francisco, CA")
+  sizeBand            String   @default("100-500")
+  kybStatus           String   @default("pending_review")
+  domainDnsCheck      Boolean  @default(false)
+  registryCheck       Boolean  @default(false)
+  signatoryVerified   Boolean  @default(false)
+  authorizedSignatory String   @default("Pending Signatory")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  users  User[]
+  offers Offer[]
+
+  @@index([kybStatus])
+}
+
+model User {
+  id             String        @id @default(cuid())
+  email          String        @unique
+  passwordHash   String
+  name           String
+  role           String
+  title          String
+  location       String        @default("Remote")
+  workAuth       String?
+  status         String        @default("active")
+  avatarInitials String
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  candidateOffers      Offer[]               @relation("CandidateOffers")
+  consentSetting       ConsentSetting?
+  accessGrants         AccessGrant[]         @relation("CandidateGrants")
+  verificationRequests VerificationRequest[] @relation("CandidateVerifRequests")
+  hrRequests           VerificationRequest[] @relation("HrVerifRequests")
+  notifications        Notification[]
+  passwordResetTokens  PasswordResetToken[]
+
+  @@index([role])
+  @@index([organizationId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Offer {
+  id                  String       @id @default(cuid())
+  offerCode           String       @unique
+  passportToken       String       @unique
+  passportSignature   String
+  candidateId         String
+  candidate           User         @relation("CandidateOffers", fields: [candidateId], references: [id])
+  candidateName       String
+  candidateEmail      String
+  companyId           String
+  company             Organization @relation(fields: [companyId], references: [id])
+  companyName         String
+  companyDomain       String
+  roleTitle           String
+  department          String
+  level               String
+  location            String
+  workMode            String
+  employmentType      String       @default("Full-Time")
+  baseSalary          Int
+  annualBonus         Int          @default(0)
+  equityTotal         Int          @default(0)
+  equityVestingYears  Int          @default(4)
+  signingBonus        Int          @default(0)
+  currency            String       @default("USD")
+  issuedAt            DateTime     @default(now())
+  startDate           String
+  expiresAt           String
+  source              String
+  verificationStatus  String       @default("Pending Verification")
+  lifecycleStatus     String       @default("active")
+  clausesJson         String       @default("[]")
+  extractedText       String?
+  extractedClaimsJson String?
+  anomalyFindingsJson String       @default("[]")
+  aiAdvisoryJson      String?
+  sha256Hash          String
+  textShinglesJson    String       @default("[]")
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  documents            OfferDocument[]
+  timeline             OfferTimelineEvent[]
+  verificationRequests VerificationRequest[]
+  verificationLogs     VerificationLog[]
+  fraudAlerts          FraudAlert[]
+  investigationCases   InvestigationCase[]
+
+  @@index([candidateId])
+  @@index([companyId])
+  @@index([verificationStatus])
+  @@index([sha256Hash])
+}
+
+model OfferDocument {
+  id               String   @id @default(cuid())
+  offerId          String
+  offer            Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  storageKey       String   @unique
+  originalFileName String
+  mimeType         String
+  sizeBytes        Int
+  sha256Hash       String
+  extractionMethod String   @default("pdf-parse")
+  createdAt        DateTime @default(now())
+
+  @@index([offerId])
+  @@index([sha256Hash])
+}
+
+model OfferTimelineEvent {
+  id        String   @id @default(cuid())
+  offerId   String
+  offer     Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     String
+  actorRole String
+  action    String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([offerId])
+}
+
+model ConsentSetting {
+  id                     String   @id @default(cuid())
+  candidateId            String   @unique
+  candidate              User     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  showEmployerAndRole    Boolean  @default(true)
+  showBaseSalary         Boolean  @default(true)
+  showBonusAndEquity     Boolean  @default(true)
+  showSigningBonus       Boolean  @default(false)
+  showStartDates         Boolean  @default(true)
+  allowHrDirectorySearch Boolean  @default(true)
+  linkExpiryDays         Int      @default(30)
+  requireEmailBeforeView Boolean  @default(false)
+  updatedAt              DateTime @updatedAt
+}
+
+model AccessGrant {
+  id               String   @id @default(cuid())
+  candidateId      String
+  candidate        User     @relation("CandidateGrants", fields: [candidateId], references: [id], onDelete: Cascade)
+  organizationName String
+  requesterName    String
+  requesterEmail   String
+  scopeJson        String   @default("[\"identity\",\"offer_validity\",\"compensation\",\"dates\"]")
+  status           String   @default("active")
+  grantedAt        DateTime @default(now())
+  expiresAt        DateTime
+
+  @@index([candidateId, status])
+  @@index([requesterEmail])
+}
+
+model VerificationRequest {
+  id             String   @id @default(cuid())
+  requestCode    String   @unique
+  offerId        String
+  offer          Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  passportToken  String
+  candidateId    String
+  candidate      User     @relation("CandidateVerifRequests", fields: [candidateId], references: [id])
+  candidateName  String
+  companyName    String
+  roleTitle      String
+  requestedById  String
+  requestedBy    User     @relation("HrVerifRequests", fields: [requestedById], references: [id])
+  requestedByOrg String
+  requestedByHr  String
+  priority       String   @default("Standard")
+  status         String   @default("pending")
+  notes          String
+  requestedAt    DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([offerId])
+  @@index([candidateId])
+  @@index([status])
+}
+
+model VerificationLog {
+  id            String   @id @default(cuid())
+  offerId       String
+  offer         Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  passportToken String
+  candidateId   String
+  candidateName String
+  verifierOrg   String
+  verifierName  String
+  scopeAccessed String   @default("[]")
+  outcome       String
+  checkedAt     DateTime @default(now())
+
+  @@index([candidateId])
+  @@index([offerId])
+}
+
+model FraudAlert {
+  id               String   @id @default(cuid())
+  alertCode        String   @unique
+  offerId          String
+  offer            Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  candidateName    String
+  companyName      String
+  severity         String
+  reason           String
+  claimedSummary   String
+  referenceSummary String
+  reportedBy       String
+  status           String   @default("open")
+  detectedAt       DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  cases InvestigationCase[]
+
+  @@index([status])
+  @@index([offerId])
+}
+
+model InvestigationCase {
+  id           String      @id @default(cuid())
+  caseCode     String      @unique
+  fraudAlertId String?
+  fraudAlert   FraudAlert? @relation(fields: [fraudAlertId], references: [id])
+  offerId      String?
+  offer        Offer?      @relation(fields: [offerId], references: [id])
+  subjectName  String
+  subjectType  String
+  severity     String
+  assignedTo   String
+  status       String      @default("open")
+  summary      String
+  openedAt     DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  notes   InvestigationNote[]
+  appeals AppealRecord[]
+
+  @@index([status])
+}
+
+model InvestigationNote {
+  id        String            @id @default(cuid())
+  caseId    String
+  case      InvestigationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  author    String
+  content   String
+  createdAt DateTime          @default(now())
+
+  @@index([caseId])
+}
+
+model BlacklistEntry {
+  id          String   @id @default(cuid())
+  entryCode   String   @unique
+  entityValue String
+  entityType  String
+  reason      String
+  severity    String
+  addedBy     String
+  status      String   @default("active")
+  addedAt     DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([entityValue, status])
+}
+
+model AppealRecord {
+  id            String            @id @default(cuid())
+  appealCode    String            @unique
+  caseId        String
+  case          InvestigationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  appellantId   String?
+  appellantName String
+  appellantRole String
+  statement     String
+  evidenceFile  String?
+  status        String            @default("pending")
+  decisionNote  String?
+  submittedAt   DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status])
+}
+
+model Notification {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetRole String
+  title      String
+  message    String
+  category   String
+  linkTo     String
+  read       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([targetRole, read])
+  @@index([userId, read])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actorName    String
+  actorRole    String
+  organization String?
+  action       String
+  resourceType String
+  resourceId   String
+  details      String
+  createdAt    DateTime @default(now())
+
+  @@index([actorRole])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+}
